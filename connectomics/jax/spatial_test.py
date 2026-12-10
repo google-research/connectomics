@@ -58,6 +58,20 @@ class SpatialTest(absltest.TestCase):
     )
     self.assertFalse(jnp.allclose(aligned_feats[:, :3], vec_feats, atol=1e-5))
 
+  def test_pca_align_single_uses_highest_matmul_precision(self):
+    points = jnp.ones((16, 3), dtype=jnp.float32)
+    feats = jnp.ones((16, 4), dtype=jnp.float32)
+    jaxpr = jax.make_jaxpr(
+        lambda p, f: spatial.pca_align_single(p, f, num_vectors=1)
+    )(points, feats).jaxpr
+    dot_eqns = [e for e in jaxpr.eqns if e.primitive.name == "dot_general"]
+    self.assertLen(dot_eqns, 4)
+    for eqn in dot_eqns:
+      self.assertEqual(
+          eqn.params.get("precision"),
+          (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST),
+      )
+
   def test_kdnn_output_matches_spatial_knn(self):
     pc_batch = jax.random.uniform(jax.random.PRNGKey(0), (2, 64, 3))
     _, kdnn_indices = spatial.kdnn(pc_batch, 5)

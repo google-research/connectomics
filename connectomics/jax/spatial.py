@@ -111,18 +111,22 @@ def pca_align_single(
 
   orig_dtype = jnp.result_type(points)
 
-  # Eigendecomposition (eigh) requires float32 for numerical stability.
+  # Eigendecomposition (eigh) and covariance/rotation matmuls require full
+  # float32 precision; without `Precision.HIGHEST`, TPU MXUs default to 7-bit
+  # bfloat16 matmuls on float32 inputs, which perturbs near-degenerate axes and
+  # 3rd-moment skewness signs relative to CPU/GPU.
+  p_hi = jax.lax.Precision.HIGHEST
   points_f32 = jnp.asarray(points, dtype=jnp.float32)
   feats_f32 = jnp.asarray(feats, dtype=jnp.float32)
 
   centered = points_f32 - jnp.mean(points_f32, axis=0)
-  cov = jnp.dot(centered.T, centered)
+  cov = jnp.dot(centered.T, centered, precision=p_hi)
   _, eigvecs = jnp.linalg.eigh(cov)
 
   # Invert order so that primary component is along X.
   rot_mtx = eigvecs[:, ::-1]
 
-  projected = jnp.dot(centered, rot_mtx)
+  projected = jnp.dot(centered, rot_mtx, precision=p_hi)
 
   # Ensure mass skews in the positive direction.
   flips = jnp.sign(jnp.sum(projected**3, axis=0))
@@ -137,11 +141,13 @@ def pca_align_single(
   rot_mtx = rot_mtx * jnp.array([1.0, 1.0, jnp.sign(det)])
 
   # Apply rotation to the original points so that the origin is unchanged.
-  aligned = jnp.dot(points_f32, rot_mtx).astype(orig_dtype)
+  aligned = jnp.dot(points_f32, rot_mtx, precision=p_hi).astype(orig_dtype)
 
   feats_scalar = feats_f32[:, num_vectors * 3 :]
   feats_vec = feats_f32[:, : num_vectors * 3].reshape(-1, num_vectors, 3)
-  feats_vec = jnp.dot(feats_vec, rot_mtx).reshape(-1, num_vectors * 3)
+  feats_vec = jnp.dot(feats_vec, rot_mtx, precision=p_hi).reshape(
+      -1, num_vectors * 3
+  )
 
   aligned_feats = jnp.concatenate([feats_vec, feats_scalar], axis=-1).astype(
       orig_dtype
