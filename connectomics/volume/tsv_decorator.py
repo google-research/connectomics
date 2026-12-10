@@ -154,7 +154,7 @@ class Upsample(VolumeDecorator):
 
   @property
   def volume_size(self) -> array.Tuple3i:  # pyrefly: ignore[bad-override]
-    return self.scale_zyx[::-1] * self._wrapped.volume_size
+    return self.scale_zyx[::-1] * self._wrapped.volume_size  # pyrefly: ignore[bad-return]
 
   @property
   def voxel_size(self) -> array.Tuple3i:  # pyrefly: ignore[bad-override]
