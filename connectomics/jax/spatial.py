@@ -26,7 +26,11 @@ from jaxkd import tree as jaxkd_tree
 
 
 def subsample_points(
-    points: ArrayLike, num: int, key: flax.typing.PRNGKey | None = None
+    points: ArrayLike,
+    num: int,
+    key: flax.typing.PRNGKey | None = None,
+    start_idx: ArrayLike | None = None,
+    canonical_seed: bool = False,
 ) -> tuple[jax.Array, jax.Array]:
   """Farthest point subsampling.
 
@@ -34,29 +38,45 @@ def subsample_points(
     points: [b, n, 3] point coordinates
     num: number of points to sample
     key: PRNG key
+    start_idx: optional [b] integer array of initial seed point indices
+      (negative entries fall back to `key`, `canonical_seed`, or index 0)
+    canonical_seed: if True and `key is None`, initialize FPS from the point
+      closest to the origin (`argmin ||x||^2`) rather than index 0 so FPS is
+      invariant to input point ordering
 
   Returns:
     [b, num, 3] sampled point coordinates, [b, num] sampled point indices
   """
   points = jnp.asarray(points)
+  orig_dtype = points.dtype
+  points_f32 = points.astype(jnp.float32)
 
-  batch = points.shape[0]
-  sampled = jnp.full((batch, num, 3), jnp.nan)
+  batch = points_f32.shape[0]
+  sampled = jnp.full((batch, num, 3), jnp.nan, dtype=jnp.float32)
   sampled_idx = jnp.zeros((batch, num), dtype=int)
-
   if key is not None:
-    idx = jax.random.randint(key, (batch,), 0, points.shape[-2], dtype=int)
-    sampled_idx = sampled_idx.at[:, 0].set(idx)
-    sampled = sampled.at[:, 0, :].set(points[jnp.arange(batch), idx, :])
+    default_idx = jax.random.randint(
+        key, (batch,), 0, points_f32.shape[-2], dtype=int
+    )
+  elif canonical_seed:
+    default_idx = jnp.argmin(jnp.sum(points_f32**2, axis=-1), axis=-1)
   else:
-    sampled = sampled.at[:, 0, :].set(points[:, 0, :])
+    default_idx = jnp.zeros((batch,), dtype=int)
 
-  min_dist = jnp.full((batch, points.shape[1]), jnp.inf)
+  if start_idx is not None:
+    idx_in = jnp.asarray(start_idx, dtype=int)
+    idx = jnp.where(idx_in >= 0, idx_in, default_idx)
+  else:
+    idx = default_idx
+  sampled_idx = sampled_idx.at[:, 0].set(idx)
+  sampled = sampled.at[:, 0, :].set(points_f32[jnp.arange(batch), idx, :])
+
+  min_dist = jnp.full((batch, points_f32.shape[1]), jnp.inf, dtype=jnp.float32)
 
   def _find_point(i, v):
     sampled, sampled_idx, min_dist = v
     # linalg.norm is noticeably slower here
-    dist = points - jax.lax.dynamic_slice(
+    dist = points_f32 - jax.lax.dynamic_slice(
         sampled, (0, i - 1, 0), (batch, 1, 3)
     )  # sampled[:, i-1:i, :]
     dist = (dist**2).sum(axis=-1)
@@ -64,14 +84,14 @@ def subsample_points(
     min_dist = jnp.minimum(min_dist, dist)
     idx = jnp.argmax(min_dist, axis=-1)
 
-    sampled = sampled.at[:, i, :].set(points[jnp.arange(batch), idx, :])
+    sampled = sampled.at[:, i, :].set(points_f32[jnp.arange(batch), idx, :])
     sampled_idx = sampled_idx.at[:, i].set(idx)
     return sampled, sampled_idx, min_dist
 
   sampled, sampled_idx, _ = jax.lax.fori_loop(
       1, num, _find_point, (sampled, sampled_idx, min_dist)
   )
-  return sampled, sampled_idx
+  return sampled.astype(orig_dtype), sampled_idx
 
 
 def squared_distances(a: ArrayLike, b: ArrayLike) -> jax.Array:
@@ -93,7 +113,9 @@ def squared_distances(a: ArrayLike, b: ArrayLike) -> jax.Array:
 
 
 def pca_align_single(
-    points: ArrayLike, feats: ArrayLike, num_vectors: int = 1
+    points: ArrayLike,
+    feats: ArrayLike,
+    num_vectors: int = 1,
 ) -> tuple[jax.Array, jax.Array]:
   """Aligns a point cloud to its principal axes.
 
@@ -126,10 +148,10 @@ def pca_align_single(
   # Invert order so that primary component is along X.
   rot_mtx = eigvecs[:, ::-1]
 
-  projected = jnp.dot(centered, rot_mtx, precision=p_hi)
-
   # Ensure mass skews in the positive direction.
-  flips = jnp.sign(jnp.sum(projected**3, axis=0))
+  projected = jnp.dot(centered, rot_mtx, precision=p_hi)
+  skew_moment = jnp.sum(projected**3, axis=0)
+  flips = jnp.sign(skew_moment)
 
   # Handle case where sign is 0 (perfect symmetry) by defaulting to 1.
   flips = jnp.where(flips == 0, 1.0, flips)
@@ -143,30 +165,45 @@ def pca_align_single(
   # Apply rotation to the original points so that the origin is unchanged.
   aligned = jnp.dot(points_f32, rot_mtx, precision=p_hi).astype(orig_dtype)
 
-  feats_scalar = feats_f32[:, num_vectors * 3 :]
-  feats_vec = feats_f32[:, : num_vectors * 3].reshape(-1, num_vectors, 3)
-  feats_vec = jnp.dot(feats_vec, rot_mtx, precision=p_hi).reshape(
-      -1, num_vectors * 3
-  )
-
-  aligned_feats = jnp.concatenate([feats_vec, feats_scalar], axis=-1).astype(
-      orig_dtype
-  )
+  if num_vectors > 0:
+    feats_scalar = feats_f32[:, num_vectors * 3 :]
+    feats_vec = feats_f32[:, : num_vectors * 3].reshape(-1, num_vectors, 3)
+    feats_vec = jnp.dot(feats_vec, rot_mtx, precision=p_hi).reshape(
+        -1, num_vectors * 3
+    )
+    aligned_feats = jnp.concatenate([feats_vec, feats_scalar], axis=-1).astype(
+        orig_dtype
+    )
+  else:
+    aligned_feats = feats_f32.astype(orig_dtype)
   return aligned, aligned_feats
 
 
-pca_align = jax.jit(
-    jax.vmap(pca_align_single, in_axes=(0, 0, None)), static_argnums=(2,)
-)
+@functools.partial(jax.jit, static_argnums=(2,))
+def pca_align(
+    points: ArrayLike,
+    feats: ArrayLike,
+    num_vectors: int = 1,
+) -> tuple[jax.Array, jax.Array]:
+  """Batch-vectorized PCA alignment over `[b, n, 3]` and `[b, n, f]`."""
+  return jax.vmap(pca_align_single, in_axes=(0, 0, None))(
+      points, feats, num_vectors
+  )
 
 
-def knn(seed: ArrayLike, points: ArrayLike, k: int) -> jax.Array:
+def knn(
+    seed: ArrayLike,
+    points: ArrayLike,
+    k: int,
+    exclude_idx: jax.Array | None = None,
+) -> jax.Array:
   """Returns the nearest neighbors for every point.
 
   Args:
     seed: [b, n, 3] points for which to look for neighbors
     points: [b, m, 3] points among which to look for neighbors
     k: number of neighbors to look for
+    exclude_idx: optional [b, n] indices in `points` to exclude per seed
 
   Returns:
     [b, n, k] array of neighbor indieces in 'points'
@@ -174,16 +211,22 @@ def knn(seed: ArrayLike, points: ArrayLike, k: int) -> jax.Array:
   seed = jnp.asarray(seed)
   points = jnp.asarray(points)
 
-  # Ensure the input set is large enough to sample k neighbors. If not,
-  # duplicate an arbitary point so that it is.
-  missing = k - points.shape[-2]
-  if missing > 0:
-    points = jnp.concatenate(
-        [points, jnp.repeat(points[:, 0:1, :], missing, axis=-2)], axis=-2
-    )
-
+  orig_m = points.shape[-2]
   dist = squared_distances(seed, points)
-  return jax.lax.top_k(-dist, k)[1]
+  if exclude_idx is not None:
+    if orig_m > 1:
+      batch_idx = jnp.arange(dist.shape[0])[:, None]
+      seed_idx = jnp.arange(dist.shape[1])[None, :]
+      dist = dist.at[batch_idx, seed_idx, exclude_idx].set(jnp.inf)
+    valid_k = min(k, max(orig_m - 1, 1))
+  else:
+    valid_k = min(k, orig_m)
+  idx = jax.lax.top_k(-dist, valid_k)[1]
+  if valid_k < k:
+    idx = jnp.concatenate(
+        [idx, jnp.repeat(idx[..., :1], k - valid_k, axis=-1)], axis=-1
+    )
+  return idx
 
 
 def ball_query(
@@ -238,11 +281,16 @@ class KNN(CacheableModule):
   k: int
 
   @nn.compact
-  def __call__(self, seed: ArrayLike, points: ArrayLike) -> jax.Array:
+  def __call__(
+      self,
+      seed: ArrayLike,
+      points: ArrayLike,
+      exclude_idx: jax.Array | None = None,
+  ) -> jax.Array:
     ret = self._cached_result_or_none()
     if ret is not None:
       return typing.cast(jax.Array, ret)
-    return knn(seed, points, self.k)
+    return knn(seed, points, self.k, exclude_idx=exclude_idx)
 
 
 class FPS(CacheableModule):
@@ -250,13 +298,17 @@ class FPS(CacheableModule):
 
   num_points: int
   random_seed_node: bool
+  canonical_seed: bool = False
 
   @nn.compact
-  def __call__(self, points: ArrayLike) -> tuple[jax.Array, jax.Array]:
+  def __call__(
+      self, points: ArrayLike, start_idx: ArrayLike | None = None
+  ) -> tuple[jax.Array, jax.Array]:
     """Applies farthest point sampling to a point set.
 
     Args:
       points: [b, n, 3] point coordinates
+      start_idx: optional [b] integer array of initial seed point indices
 
     Returns:
       [b, num, 3] sampled point coordinates, [b, num] sampled point indices
@@ -269,7 +321,13 @@ class FPS(CacheableModule):
       rng = self.make_rng('dropout')
     else:
       rng = None
-    return subsample_points(points, self.num_points, key=rng)
+    return subsample_points(
+        points,
+        self.num_points,
+        key=rng,
+        start_idx=start_idx,
+        canonical_seed=self.canonical_seed,
+    )
 
 
 def random_subsample_points(
