@@ -26,14 +26,13 @@ Sharding for distributed loading as well as sampling use pygrain.
 
 import collections
 from collections.abc import Iterator
+import concurrent.futures
 import dataclasses
 from typing import Any, Optional, Sequence, Type, TypeVar
 
 import grain.python as pygrain
 import numpy as np
 import tensorstore as ts
-
-from concurrent.futures import ThreadPoolExecutor
 
 T = TypeVar('T', bound='BatchMetadata')
 Batch = dict[str, Any] | Any
@@ -198,7 +197,7 @@ class TensorLoader:
       data = self._tensor_source[batch_metadata]
       return data
 
-    with ThreadPoolExecutor(self._num_threads) as executor:
+    with concurrent.futures.ThreadPoolExecutor(self._num_threads) as executor:
       # Fill the buffer initially.
       while len(buffer) < self._num_threads:
         next_index, batch_indices = make_index_batch(next_index)
