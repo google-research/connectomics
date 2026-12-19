@@ -46,6 +46,9 @@ class ConvstackConfig:
       be able to process input of different size, but the configured input is
       usually expected to work the best. Changing this parameter does not affect
       the inference.
+    use_bfloat16: Whether `ResConvStack` computes internal convolutions in
+      bfloat16 while keeping parameters, LayerNorm, residual skips, and the
+      final output convolution in float32.
   """
 
   features: int | Iterable[int] = 32
@@ -58,6 +61,7 @@ class ConvstackConfig:
   enumerate_layers: bool = False
   kernel_shape: tuple[int, int, int] = (3, 3, 3)
   native_input_size: tuple[int, int, int] | None = None
+  use_bfloat16: bool = False
 
 
 class ResConvStack(nn.Module):
@@ -85,49 +89,65 @@ class ResConvStack(nn.Module):
       features = iter(cfg.features)
 
     labels = 'abcdefghijklmnopqrstuvwxyz'
+    conv_dtype = jnp.bfloat16 if cfg.use_bfloat16 else None
+    norm_dtype = jnp.float32 if cfg.use_bfloat16 else None
 
+    if conv_dtype is not None:
+      x = x.astype(conv_dtype)
     x = nn.Conv(
         next(features),
         self.config.kernel_shape[: cfg.dim],
         padding=cfg.padding,
+        dtype=conv_dtype,
         name=layer_naming.get_name('pre_a'),
     )(x)
     if cfg.use_layernorm:
-      x = nn.LayerNorm()(x)
+      x = nn.LayerNorm(dtype=norm_dtype)(x)
     for i in range(1, cfg.num_convs):
       x = nn.relu(x)
+      if conv_dtype is not None:
+        x = x.astype(conv_dtype)
       x = nn.Conv(
           next(features),
           self.config.kernel_shape[: cfg.dim],
           padding=cfg.padding,
+          dtype=conv_dtype,
           name=layer_naming.get_name(f'pre_{labels[i]}'),
       )(x)
 
+    if norm_dtype is not None:
+      x = x.astype(norm_dtype)
     for i in range(cfg.depth):
       mod_input = x
       if cfg.use_layernorm:
-        x = nn.LayerNorm()(x)
+        x = nn.LayerNorm(dtype=norm_dtype)(x)
       for j in range(0, cfg.num_convs):
         x = nn.relu(x)
+        if conv_dtype is not None:
+          x = x.astype(conv_dtype)
         x = nn.Conv(
             next(features),
             self.config.kernel_shape[: cfg.dim],
             padding=cfg.padding,
+            dtype=conv_dtype,
             name=layer_naming.get_name(f'res{i}{labels[j]}'),
         )(x)
 
+      if norm_dtype is not None:
+        x = x.astype(norm_dtype)
       if x.shape != mod_input.shape:
         crop_shape_zyx = x.shape[1 : 1 + cfg.dim]
-        x += util.center_crop(mod_input, crop_shape_zyx)
+        x = x + util.center_crop(mod_input, crop_shape_zyx)
       else:
-        x += mod_input
+        x = x + mod_input
 
     if cfg.use_layernorm:
-      x = nn.LayerNorm()(x)
+      x = nn.LayerNorm(dtype=norm_dtype)(x)
     x = nn.relu(x)
     return nn.Conv(
         cfg.out_features,
         (1, 1, 1)[: cfg.dim],
+        dtype=norm_dtype,
         name=layer_naming.get_name('output'),
     )(x)
 
