@@ -687,11 +687,11 @@ class PointTest(parameterized.TestCase):
         axis_signs = []
         for a in range(3):
           idx = int(jnp.argmax(jnp.abs(eval_aligned[b, :, a])))
-          ratio = float(t_aligned[b, idx, a] / eval_aligned[b, idx, a])
+          ratio = float(t_aligned[b, idx, a] / eval_aligned[b, idx, a])  # pyrefly: ignore[bad-index]
           axis_signs.append(int(np.sign(ratio)))
         sign_tuple = tuple(axis_signs)
         self.assertIn(sign_tuple, valid_v4)
-        np.testing.assert_allclose(
+        np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
             t_aligned[b],
             eval_aligned[b] * jnp.array(axis_signs, dtype=jnp.float32),
             atol=1e-5,
@@ -759,12 +759,12 @@ class PointTest(parameterized.TestCase):
         variables, feat, coord, single_part_id
     )
     self.assertEqual(logits_a.shape, (2, 2))
-    self.assertEqual(aux_logits_a.shape, (2, 16))
-    self.assertEqual(b_coord.shape, (2, 16, 3))
-    self.assertEqual(aligned_coord.shape, (2, 32, 3))
+    self.assertEqual(aux_logits_a.shape, (2, 16))  # pyrefly: ignore[missing-attribute]
+    self.assertEqual(b_coord.shape, (2, 16, 3))  # pyrefly: ignore[missing-attribute]
+    self.assertEqual(aligned_coord.shape, (2, 32, 3))  # pyrefly: ignore[missing-attribute]
     self.assertTrue(np.all(np.isfinite(aux_logits_a)))
     np.testing.assert_allclose(logits_a, logits_b, rtol=1e-5, atol=1e-5)
-    np.testing.assert_allclose(aux_logits_a, aux_logits_b, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(aux_logits_a, aux_logits_b, rtol=1e-5, atol=1e-5)  # pyrefly: ignore[no-matching-overload]
     self.assertFalse(
         np.allclose(logits_a, logits_single, rtol=0.0, atol=1e-4)
     )
