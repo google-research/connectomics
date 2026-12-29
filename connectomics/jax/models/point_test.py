@@ -182,7 +182,7 @@ class PointTest(parameterized.TestCase):
     params = model.init(key, feat, coord, feat, coord)
     res = _apply_arr(model, params, feat, coord, feat, coord)
     self.assertEqual(res.shape, (2, 32, 16))
-    self.assertTrue(np.all(np.isfinite(res)))
+    self.assertTrue(np.all(np.isfinite(res)))  # pyrefly: ignore[no-matching-overload]
 
   def test_pointnext_classifier_degenerate_coords_finite(self):
     enc_config = self.get_encoder_config()
@@ -200,7 +200,7 @@ class PointTest(parameterized.TestCase):
     model = point.PointNeXtClassifier(cfg)
     params = model.init(key, feat, coord)
     res = _apply_arr(model, params, feat, coord)
-    self.assertTrue(np.all(np.isfinite(res)))
+    self.assertTrue(np.all(np.isfinite(res)))  # pyrefly: ignore[no-matching-overload]
 
   def _make_classifier_config(
       self,
@@ -531,7 +531,7 @@ class PointTest(parameterized.TestCase):
         eval_model, variables, feat, coord, part_id=part_id
     )
     self.assertEqual(logits_eval.shape, (2, 2))
-    self.assertTrue(np.all(np.isfinite(logits_eval)))
+    self.assertTrue(np.all(np.isfinite(logits_eval)))  # pyrefly: ignore[no-matching-overload]
 
   def test_interface_pool_bf16_finite(self):
     key = random.PRNGKey(13)
@@ -562,7 +562,7 @@ class PointTest(parameterized.TestCase):
         part_id=jnp.asarray(part_id, dtype=jnp.int32),
     )
     self.assertEqual(logits_bf16.dtype, jnp.bfloat16)
-    self.assertTrue(np.all(np.isfinite(logits_bf16.astype(jnp.float32))))
+    self.assertTrue(np.all(np.isfinite(logits_bf16.astype(jnp.float32))))  # pyrefly: ignore[no-matching-overload]
 
   def test_encoder_fps_start_idx_applies_only_to_first_downsampling_stage(self):
     key = random.PRNGKey(17)
@@ -762,7 +762,7 @@ class PointTest(parameterized.TestCase):
     self.assertEqual(aux_logits_a.shape, (2, 16))  # pyrefly: ignore[missing-attribute]
     self.assertEqual(b_coord.shape, (2, 16, 3))  # pyrefly: ignore[missing-attribute]
     self.assertEqual(aligned_coord.shape, (2, 32, 3))  # pyrefly: ignore[missing-attribute]
-    self.assertTrue(np.all(np.isfinite(aux_logits_a)))
+    self.assertTrue(np.all(np.isfinite(aux_logits_a)))  # pyrefly: ignore[no-matching-overload]
     np.testing.assert_allclose(logits_a, logits_b, rtol=1e-5, atol=1e-5)
     np.testing.assert_allclose(aux_logits_a, aux_logits_b, rtol=1e-5, atol=1e-5)  # pyrefly: ignore[no-matching-overload]
     self.assertFalse(
@@ -794,8 +794,8 @@ class PointTest(parameterized.TestCase):
     self.assertEqual(aux_logits.shape, (2, 16))
     self.assertEqual(b_coord.shape, (2, 16, 3))
     self.assertEqual(aligned_coord.shape, (2, 32, 3))
-    self.assertTrue(np.all(np.isfinite(logits)))
-    self.assertTrue(np.all(np.isfinite(aux_logits)))
+    self.assertTrue(np.all(np.isfinite(logits)))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(aux_logits)))  # pyrefly: ignore[no-matching-overload]
 
   @parameterized.named_parameters(
       dict(
@@ -971,7 +971,7 @@ class PointTest(parameterized.TestCase):
     )
     self.assertEqual(sa_feat.shape, (2, 4, 8))
     self.assertEqual(sa_coord.shape, (2, 4, 3))
-    self.assertTrue(np.all(np.isfinite(sa_feat)))
+    self.assertTrue(np.all(np.isfinite(sa_feat)))  # pyrefly: ignore[no-matching-overload]
 
     blk = point.InvResMLP(
         point.InvResMLPConfig(
@@ -985,7 +985,7 @@ class PointTest(parameterized.TestCase):
     vars_blk = blk.init(key, sa_feat, sa_coord)
     blk_out = _apply_arr(blk, vars_blk, sa_feat, sa_coord)
     self.assertEqual(blk_out.shape, (2, 4, 8))
-    self.assertTrue(np.all(np.isfinite(blk_out)))
+    self.assertTrue(np.all(np.isfinite(blk_out)))  # pyrefly: ignore[no-matching-overload]
 
   def test_local_aggregation_coord_scale_is_invariant_to_distant_outliers(self):
     key = random.PRNGKey(137)
@@ -1047,7 +1047,7 @@ class PointTest(parameterized.TestCase):
     variables = la.init(key, feat, coord, feat, coord)
     out = _apply_arr(la, variables, feat, coord, feat, coord)
     self.assertEqual(out.shape, (2, 8, 8))
-    self.assertTrue(np.all(np.isfinite(out.astype(jnp.float32))))
+    self.assertTrue(np.all(np.isfinite(out.astype(jnp.float32))))  # pyrefly: ignore[no-matching-overload]
 
     def loss_fn(params):
       y = _apply_arr(la, {'params': params}, feat, coord, feat, coord)
@@ -1077,7 +1077,7 @@ class PointTest(parameterized.TestCase):
     self.assertEqual(embed_params['Dense_1']['kernel'].shape, (12, 16))
     out = _apply_arr(enc, variables, feat, coord)
     self.assertEqual(out.shape, (2, 16, 16))
-    self.assertTrue(np.all(np.isfinite(out)))
+    self.assertTrue(np.all(np.isfinite(out)))  # pyrefly: ignore[no-matching-overload]
 
     def loss_fn(params):
       y = _apply_arr(enc, {'params': params}, feat, coord)
@@ -1194,8 +1194,8 @@ class PointTest(parameterized.TestCase):
     self.assertEqual(aux_logits.dtype, feat_dtype)
     self.assertEqual(b_coord.dtype, jnp.float32)
     self.assertEqual(aligned_coord.dtype, jnp.float32)
-    self.assertTrue(np.all(np.isfinite(logits.astype(jnp.float32))))
-    self.assertTrue(np.all(np.isfinite(aux_logits.astype(jnp.float32))))
+    self.assertTrue(np.all(np.isfinite(logits.astype(jnp.float32))))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(aux_logits.astype(jnp.float32))))  # pyrefly: ignore[no-matching-overload]
 
     def loss_fn(params):
       out_logits, (out_aux, _, _) = typing.cast(
@@ -1262,7 +1262,7 @@ class PointTest(parameterized.TestCase):
         coord,
     )
     self.assertEqual(out.dtype, feat_dtype)
-    self.assertTrue(np.all(np.isfinite(out.astype(jnp.float32))))
+    self.assertTrue(np.all(np.isfinite(out.astype(jnp.float32))))  # pyrefly: ignore[no-matching-overload]
 
     def loss_fn(params):
       y = _apply_arr(
